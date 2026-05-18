@@ -10,6 +10,7 @@ from fastapi_users.authentication import (
     BearerTransport,
     JWTStrategy,
 )
+from fastapi_users.authentication import CookieTransport
 from fastapi_users.db import SQLAlchemyBaseUserTableUUID
 from fastapi_users.manager import BaseUserManager, UUIDIDMixin
 
@@ -56,19 +57,28 @@ origins = [
     "http://127.0.0.1:3000",
 ]
 
+# app.add_middleware(
+#     CORSMiddleware,
+#     allow_origins=origins,
+
+#     # IMPORTANTE:
+#     # NO usar "*" con credentials=True
+#     allow_credentials=True,
+
+#     allow_methods=["*"],
+#     allow_headers=["*"],
+
+#     # headers expuestos al frontend
+#     expose_headers=["Authorization"],
+# )
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
-
-    # IMPORTANTE:
-    # NO usar "*" con credentials=True
+    allow_origins=["*"], # Permite todo por ahora para testear
     allow_credentials=True,
-
     allow_methods=["*"],
     allow_headers=["*"],
-
-    # headers expuestos al frontend
-    expose_headers=["Authorization"],
+    expose_headers=["*"] # Esto es clave para que Axios vea la respuesta
 )
 
 # =========================================================
@@ -229,23 +239,37 @@ async def get_user_manager(
 # 10. JWT AUTH
 # =========================================================
 
-bearer_transport = BearerTransport(
-    tokenUrl="/auth/jwt/login"
-)
 
 
+
+
+# cookie_transport = CookieTransport(
+#     cookie_name="fastapiusers", 
+#     cookie_max_age=3600,
+#     cookie_httponly=True, # Por seguridad
+#     cookie_samesite="lax"
+# )
 def get_jwt_strategy() -> JWTStrategy:
     return JWTStrategy(
         secret=SECRET,
         lifetime_seconds=3600,
     )
 
-
+bearer_transport = BearerTransport(
+    tokenUrl="/auth/jwt/login"
+)
 auth_backend = AuthenticationBackend(
     name="jwt",
     transport=bearer_transport,
     get_strategy=get_jwt_strategy,
 )
+
+# # 2. Ahora sí podemos usar 'cookie_transport' porque ya existe
+# auth_backend = AuthenticationBackend(
+#     name="jwt",
+#     transport=cookie_transport,
+#     get_strategy=get_jwt_strategy,
+# )
 
 # =========================================================
 # 11. FASTAPI USERS
@@ -282,6 +306,11 @@ app.include_router(
     ),
     prefix="/auth",
     tags=["auth"],
+)
+app.include_router(
+    fastapi_users.get_users_router(UserRead, UserUpdate),
+    prefix="/auth/users", # <-- Esto hará que la URL sea /auth/users/me
+    tags=["users"],
 )
 
 # =========================================================
@@ -422,3 +451,61 @@ async def admin_create_user(
             status_code=400,
             detail=str(e),
         )
+
+# =========================================================
+# 19. ADMIN GET USERS
+# =========================================================
+
+@app.get(
+    "/admin/users",
+    response_model=List[UserRead],
+    tags=["admin"],
+)
+async def get_all_users(
+    admin: User = Depends(current_superuser),
+    db: AsyncSession = Depends(get_async_session),
+):
+
+    result = await db.execute(
+        select(User)
+    )
+
+    users = result.scalars().all()
+
+    return users
+
+
+# =========================================================
+# 20. ADMIN DELETE USER
+# =========================================================
+
+@app.delete(
+    "/admin/users/{user_id}",
+    tags=["admin"],
+)
+async def delete_user(
+    user_id: uuid.UUID,
+    admin: User = Depends(current_superuser),
+    db: AsyncSession = Depends(get_async_session),
+):
+
+    result = await db.execute(
+        select(User).where(User.id == user_id)
+    )
+
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="Usuario no encontrado",
+        )
+
+    await db.delete(user)
+
+    await db.commit()
+
+    return {
+        "status": "success",
+        "message": "Usuario eliminado",
+    }

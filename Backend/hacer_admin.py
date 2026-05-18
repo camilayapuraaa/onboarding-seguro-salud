@@ -5,7 +5,7 @@ conn = sqlite3.connect('onboarding.db')
 cursor = conn.cursor()
 
 # Ejecutar el cambio
-email = "sistemas@example.com" # Asegúrate que sea el email exacto
+email = "sistemas1@example.com" # Asegúrate que sea el email exacto
 cursor.execute("UPDATE user SET is_superuser = 1, is_verified = 1 WHERE email = ?", (email,))
 
 # Guardar y cerrar
